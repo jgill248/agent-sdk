@@ -1,0 +1,23 @@
+{
+  "skill_name": "bootstrap-python",
+  "evals": [
+    {
+      "id": 0,
+      "prompt": "/bp",
+      "expected_output": "Full project scaffold created in current directory with all files, venv, docker-compose, etc.",
+      "files": []
+    },
+    {
+      "id": 1,
+      "prompt": "I want to start a new python API project with a postgres database. Set everything up for me.",
+      "expected_output": "Same full scaffold - skill should trigger even without explicit /bp command. All files created, dependencies installed.",
+      "files": []
+    },
+    {
+      "id": 2,
+      "prompt": "bootstrap a python project in this folder",
+      "expected_output": "Full project scaffold. Should handle the case where the folder may already have some files in it.",
+      "files": []
+    }
+  ]
+}

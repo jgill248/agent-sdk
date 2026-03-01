@@ -1,0 +1,21 @@
+# Database
+psycopg2-binary
+sqlalchemy
+alembic
+pgvector
+
+# API
+fastapi
+uvicorn[standard]
+
+# Config
+python-dotenv
+pydantic
+pydantic-settings
+
+# Testing
+pytest
+httpx
+
+# Dev tools
+ruff
