@@ -17,5 +17,8 @@ pydantic-settings
 pytest
 httpx
 
+# AI / LLM
+openai
+
 # Dev tools
 ruff
