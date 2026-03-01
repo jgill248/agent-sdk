@@ -1,92 +1,48 @@
 """
-Example 04 — Structured Output (JSON Mode)
-============================================
+Example 04 — Structured Output (JSON Schema)
+==============================================
 
 Sometimes you need the model to return data in a predictable shape — not
-free-form prose.  Ollama supports a JSON mode that constrains the output to
-valid JSON.  Combined with a clear prompt, you can extract structured data
-from natural language.
+free-form prose.  The Claude Agent SDK supports structured output via the
+`output_format` option, which constrains the model to return valid JSON
+matching a JSON Schema you define.
 
-Two approaches are shown here:
+How it works
+------------
+1.  You provide a JSON Schema in `output_format`.
+2.  The SDK instructs the model to reply with JSON matching that schema.
+3.  The `ResultMessage.structured_output` field contains the parsed object.
 
-  A) **JSON mode via response_format** — tells the model to output valid JSON.
-     You describe the desired schema in the prompt; the model conforms to it.
-
-  B) **Pydantic parsing** — take the raw JSON string and validate it into a
-     typed Python object using Pydantic.  This gives you autocomplete,
-     type-safety, and automatic validation.
+You can then validate the result with Pydantic for full type-safety.
 
 Prerequisites
 -------------
-1. Ollama running locally  (ollama pull llama3.2)
-2. pip install openai pydantic
+1. Ollama >= 0.14  (ollama pull qwen3-coder)
+2. pip install claude-agent-sdk pydantic
 
 Run
 ---
     python examples/04_structured_output.py
 """
 
+import asyncio
 import json
 
-from openai import OpenAI
+from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, query
 from pydantic import BaseModel
 
-client = OpenAI(
-    base_url="http://localhost:11434/v1",
-    api_key="ollama",
-)
-
-# ===========================  APPROACH A  ==================================
-# Pure JSON mode — just get a JSON string back from the model.
-# ===========================================================================
-
-print("=" * 60)
-print("APPROACH A:  JSON mode via response_format")
-print("=" * 60)
+OLLAMA_ENV = {
+    "ANTHROPIC_BASE_URL": "http://localhost:11434",
+    "ANTHROPIC_AUTH_TOKEN": "ollama",
+    "ANTHROPIC_API_KEY": "",
+}
 
 # ---------------------------------------------------------------------------
-# 1.  Request JSON output using response_format.
-#     IMPORTANT: you must also *tell* the model what JSON shape you expect
-#     inside the prompt.  The response_format flag only guarantees valid JSON;
-#     it does not enforce a particular schema on its own.
+# 1.  Define a Pydantic model for the expected output shape.
+#     This gives you type-safety and validation on the model's response.
 # ---------------------------------------------------------------------------
-response = client.chat.completions.create(
-    model="llama3.2",
-    messages=[
-        {
-            "role": "system",
-            "content": "You extract structured data. Always respond in JSON.",
-        },
-        {
-            "role": "user",
-            "content": (
-                "Extract the following from this sentence:\n\n"
-                '"Sarah, a 29-year-old backend engineer from Austin, '
-                'loves hiking and Go programming."\n\n'
-                "Return JSON with keys: name, age, occupation, city, hobbies (list)."
-            ),
-        },
-    ],
-    temperature=0,  # low temperature for deterministic extraction
-    response_format={"type": "json_object"},
-)
-
-raw_json = response.choices[0].message.content
-print("Raw JSON from model:")
-print(json.dumps(json.loads(raw_json), indent=2))
-
-# ===========================  APPROACH B  ==================================
-# Parse the JSON into a Pydantic model for validation and type-safety.
-# ===========================================================================
-
-print("\n" + "=" * 60)
-print("APPROACH B:  Validated with Pydantic")
-print("=" * 60)
 
 
-# ---------------------------------------------------------------------------
-# 2.  Define a Pydantic model that matches the expected schema.
-# ---------------------------------------------------------------------------
 class PersonProfile(BaseModel):
     name: str
     age: int
@@ -96,40 +52,67 @@ class PersonProfile(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# 3.  Ask the model to extract data about a different person.
+# 2.  Build the equivalent JSON Schema for the SDK's output_format option.
+#     The SDK passes this schema to the CLI, which constrains the model's
+#     response to match it.
 # ---------------------------------------------------------------------------
-response2 = client.chat.completions.create(
-    model="llama3.2",
-    messages=[
-        {
-            "role": "system",
-            "content": "You extract structured data. Always respond in JSON.",
+PERSON_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "name": {"type": "string"},
+        "age": {"type": "integer"},
+        "occupation": {"type": "string"},
+        "city": {"type": "string"},
+        "hobbies": {
+            "type": "array",
+            "items": {"type": "string"},
         },
-        {
-            "role": "user",
-            "content": (
-                "Extract person info from this text:\n\n"
-                '"Marcus is 34, works as a DevOps lead in Portland, '
-                'and spends weekends rock climbing and playing chess."\n\n'
-                "Return JSON with keys: name, age, occupation, city, hobbies (list)."
-            ),
-        },
-    ],
-    temperature=0,
-    response_format={"type": "json_object"},
+    },
+    "required": ["name", "age", "occupation", "city", "hobbies"],
+}
+
+options = ClaudeAgentOptions(
+    model="qwen3-coder",
+    env=OLLAMA_ENV,
+    max_turns=1,
+    # Tell the SDK to constrain output to our schema.
+    output_format={
+        "type": "json_schema",
+        "schema": PERSON_SCHEMA,
+    },
 )
 
-# ---------------------------------------------------------------------------
-# 4.  Parse and validate with Pydantic.
-#     If the model returns unexpected fields or wrong types, Pydantic raises
-#     a ValidationError — so your downstream code can trust the shape.
-# ---------------------------------------------------------------------------
-raw = response2.choices[0].message.content
-profile = PersonProfile.model_validate_json(raw)
 
-print(f"Name:       {profile.name}")
-print(f"Age:        {profile.age}")
-print(f"Occupation: {profile.occupation}")
-print(f"City:       {profile.city}")
-print(f"Hobbies:    {', '.join(profile.hobbies)}")
-print(f"\nPydantic type: {type(profile)}")
+async def main() -> None:
+    prompt = (
+        "Extract person information from this sentence:\n\n"
+        '"Sarah, a 29-year-old backend engineer from Austin, '
+        'loves hiking and Go programming."'
+    )
+
+    print(f"Prompt: {prompt}\n")
+
+    async for message in query(prompt=prompt, options=options):
+        if isinstance(message, ResultMessage):
+            # ---------------------------------------------------------
+            # 3.  The structured_output field contains the parsed JSON
+            #     that matched our schema.
+            # ---------------------------------------------------------
+            raw = message.structured_output
+            print("Raw structured output:")
+            print(json.dumps(raw, indent=2))
+
+            # ---------------------------------------------------------
+            # 4.  Validate with Pydantic for type-safety.
+            # ---------------------------------------------------------
+            if raw:
+                profile = PersonProfile.model_validate(raw)
+                print(f"\nPydantic model: {profile}")
+                print(f"  Name:       {profile.name}")
+                print(f"  Age:        {profile.age}")
+                print(f"  Occupation: {profile.occupation}")
+                print(f"  City:       {profile.city}")
+                print(f"  Hobbies:    {', '.join(profile.hobbies)}")
+
+
+asyncio.run(main())
