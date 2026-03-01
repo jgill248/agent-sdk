@@ -17,5 +17,8 @@ pydantic-settings
 pytest
 httpx
 
+# AI / LLM — Claude Agent SDK (includes bundled CLI)
+claude-agent-sdk
+
 # Dev tools
 ruff
